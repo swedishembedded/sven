@@ -137,7 +137,10 @@ impl LoopDesk {
         let open = guard.as_mut().ok_or_else(no_loop)?;
         if !open.in_turn {
             return Err(
-                "a report answers a prompt of the loop; no loop prompt is open in this turn".into(),
+                "a report answers a prompt of the loop, and none is open in this turn. If you just \
+                 started the loop, end your turn now: its first prompt comes by itself as a turn of \
+                 its own after this one, and you do and report the step then"
+                    .into(),
             );
         }
         if open
@@ -183,7 +186,9 @@ impl LoopDesk {
         let open = guard.as_mut().ok_or_else(no_loop)?;
         if !open.in_turn {
             return Err(
-                "no loop prompt is open in this turn, so the value cannot be kept for a step"
+                "no loop prompt is open in this turn, so the value cannot be kept for a step. If you \
+                 just started the loop, end your turn now: its first prompt comes by itself as a \
+                 turn of its own after this one, and you fill the value then"
                     .into(),
             );
         }
@@ -355,6 +360,25 @@ workflow:
         assert_eq!(fill.source, ValueSource::Model);
         let prefill = fill_for_plan(&plan(), &call).unwrap();
         assert_eq!(prefill.source, ValueSource::Model);
+    }
+
+    /// The agent that started the loop in a person's turn and goes on to
+    /// do the first step there is told to end its turn: the loop's first
+    /// prompt comes by itself after it (owner's report, 2026-12-30).
+    #[test]
+    fn a_report_or_fill_outside_a_loop_prompt_says_to_end_the_turn() {
+        let desk = LoopDesk::new();
+        desk.open(&plan());
+        let report = desk
+            .report(&serde_json::json!({"action": "report", "status": "done", "evidence": "x"}))
+            .unwrap_err();
+        let fill = desk
+            .fill(&serde_json::json!({"action": "fill", "name": "x", "value": "y"}))
+            .unwrap_err();
+        for refusal in [report, fill] {
+            assert!(refusal.contains("end your turn now"), "{refusal}");
+            assert!(refusal.contains("comes by itself"), "{refusal}");
+        }
     }
 
     #[test]

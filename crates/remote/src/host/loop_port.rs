@@ -293,7 +293,9 @@ pub(in crate::host) trait Porting: Commanding {
                     inputs: serde_json::json!({}),
                     thread: "main".into(),
                 },
-                "Started: its steps run in this conversation, and the person sees and can steer them.",
+                "Started. End your turn now and do not do the first step yet: the loop's first prompt \
+                 comes by itself, as a turn of its own after this one ends. Its steps run in this \
+                 conversation, and the person sees and can steer them.",
             ),
             Control::Pause => (current, LoopAction::Pause, "Paused after the turn in flight."),
             Control::Resume => (current, LoopAction::Resume, "Resumed."),
