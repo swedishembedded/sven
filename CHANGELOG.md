@@ -11,6 +11,12 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Changed
 
+- **At its first start in a terminal, sven asks if it shall ask before each command and change**, and keeps the answer as
+  `agent.approval` in your configuration. An installation from before is asked one time after the update. Nobody is asked with
+  `--approval` or the setting, in a run without a person, or in an environment that a host was provisioned for; such a run works as
+  before (`auto`). A script that starts the interactive terminal gives `--approval`. New guide: *Use sven safely*.
+- A turn whose named model cannot be set up fails with an error that names the model. It ran on the session's default
+  model, with a line in the log only, so a subagent's work could go to a provider that nobody chose for it.
 - A search of the tool `tools` that finds no tool says that it finds tools and not information, and names the tools of
   connected servers that the model has already. Models asked it what a connected knowledge service holds, read "no tool
   matches" and gave up. Its description says the same.

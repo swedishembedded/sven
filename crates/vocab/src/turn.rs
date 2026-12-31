@@ -118,7 +118,8 @@ pub struct TurnRequest {
     /// Short name identifying the schema (for OpenAI strict mode).
     #[serde(default)]
     pub schema_name: String,
-    /// Optional per-state model override (resolved via the model resolver).
+    /// The model to answer this turn, resolved by the host. One that cannot
+    /// be set up fails the turn; the default model never stands in for it.
     #[serde(default)]
     pub model: Option<String>,
     /// Maximum tool-call rounds before a forced wrap-up turn.
@@ -132,8 +133,7 @@ pub struct TurnRequest {
     #[serde(default)]
     pub answered_calls: Vec<AnsweredCall>,
     /// The model role to answer this turn (a name the host maps to a
-    /// provider). Unlike `model`, a role the host does not provide fails the
-    /// turn instead of falling back to the default model.
+    /// provider). A role the host does not provide fails the turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
     /// What the instruction is, for the record: `task`, `follow_up`,

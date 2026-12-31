@@ -76,7 +76,9 @@ approval mode set at start-up is kept.
 
 ## Approval
 
-`--approval` takes `auto` (default) or `manual`.
+`--approval` takes `auto` or `manual`. Without it, `agent.approval` of your
+configuration decides. When neither says it, sven asks at its first start in a
+terminal and keeps your answer; an unattended run uses `auto`.
 
 ### `--approval auto`
 

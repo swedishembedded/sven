@@ -58,6 +58,14 @@ pub(crate) async fn run_tui(
         }
     };
 
+    // Before the screen is taken: the question is asked in the plain terminal.
+    // A conversation that runs elsewhere asks as its own host does.
+    let approval = if elsewhere {
+        cli.approval.unwrap_or_default()
+    } else {
+        super::first_approval::resolve(cli.approval, settings.runtime.agent.approval)?
+    };
+
     // The window state of this project (SL-SPEC-012 13.2), read before the
     // conversation is chosen: when the command line asks for none and names
     // no layout, the conversation the terminal was left on comes back, by
@@ -316,7 +324,7 @@ pub(crate) async fn run_tui(
     };
     let opts = AppOptions {
         mode,
-        approval: cli.approval,
+        approval,
         initial_prompt: cli.prompt,
         no_nvim: !cli.nvim,
         model_override: cli.model,

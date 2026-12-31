@@ -803,9 +803,10 @@ The kernel checks every call against the capability it is gated under:
 | `plan`, `research` | read, shell, network, git (never write) |
 | `ui-test` | device control for the `android` tool |
 
-### Default behaviour: `--approval auto`
+### `--approval auto`
 
-`--approval auto` is the default, in every mode and on every surface. Every call
+In a terminal, `agent.approval` of the configuration says how sven works, and sven
+asks for it at its first start. `auto` is what every run without a person uses. Every call
 the mode allows runs without asking you, shell commands and file writes
 included. Two things still apply:
 

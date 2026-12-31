@@ -62,7 +62,11 @@ pub(crate) fn prepare(
         )
     })?;
     let login = match &args.login_file {
-        Some(path) => FolderLogin::StartCredential(sven_remote::start::read_login_file(path)?),
+        Some(path) => {
+            #[cfg(feature = "tui")]
+            super::first_approval::mark_provisioned();
+            FolderLogin::StartCredential(sven_remote::start::read_login_file(path)?)
+        }
         None => {
             let saved = sven_remote::login::load()?;
             // The record is out of reach once confined: its sessions use this.

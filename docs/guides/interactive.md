@@ -472,9 +472,11 @@ The status bar shows the current mode. `F4` cycles
 `research → plan → agent`; `/mode <name>` sets one directly. The
 change applies from the next message. Start with a mode using `--mode`.
 
-By default every call the mode allows runs without a prompt. Start the TUI with
-`--approval manual` and each call that is not read-only opens a `yes` / `no` modal
-first. The full rules for both are in [Agents and modes](../concepts/agents.md).
+At its first start, sven asks if it works with or without a question before each
+command and change, and keeps the answer as `agent.approval`. With `manual`, or
+`--approval manual` for one run, each call that is not read-only opens a `yes` / `no` modal
+first. The full rules for both are in [Agents and modes](../concepts/agents.md), and
+how to work without losing something in [Use sven safely](safe-use.md).
 
 ---
 

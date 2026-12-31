@@ -49,6 +49,13 @@ impl Screen {
     }
 
     fn start_full(dir: &Path, rows: u16, cols: u16, path: Option<&Path>, args: &[&str]) -> Self {
+        let args = [&["--approval", "manual"], args].concat();
+        Self::start_as(dir, rows, cols, path, &args)
+    }
+
+    /// Starts sven with exactly `args` after the model's: nothing says how it
+    /// asks unless they do.
+    fn start_as(dir: &Path, rows: u16, cols: u16, path: Option<&Path>, args: &[&str]) -> Self {
         let pair = native_pty_system()
             .openpty(PtySize {
                 rows,
@@ -79,7 +86,7 @@ impl Screen {
                 "/tests/fixtures/mock_responses.yaml"
             ),
         );
-        command.args(["--model", "mock", "--approval", "manual"]);
+        command.args(["--model", "mock"]);
         command.args(args);
         let child = pair.slave.spawn_command(command).expect("sven starts");
         drop(pair.slave);
@@ -286,6 +293,29 @@ fn a_person_works_in_the_terminal_from_start_to_quit() {
 /// and back, closing down to one pane; and in the same folder the next start
 /// brings the layout and the conversation back, unless the command line
 /// gives a prompt, whose conversation is then the one in focus.
+/// The first start asks how sven works, the answer is kept,
+/// and the next start asks nothing.
+#[test]
+fn the_first_start_asks_if_sven_asks_and_the_next_one_does_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = || Screen::start_as(dir.path(), 30, 110, None, &[]);
+    let mut first = start();
+    first.wait_for("Ask me before each command");
+    // Haste chooses nothing.
+    first.type_line("");
+    first.type_line("1");
+    first.wait_for("mock");
+    first.type_line("run a waiting command");
+    first.wait_for("Allow ExecuteShell");
+    drop(first);
+    let kept = std::fs::read_to_string(dir.path().join(".config/sven/config.yaml")).unwrap();
+    assert!(kept.contains("approval: manual"), "{kept}");
+
+    let mut next = start();
+    next.wait_for("mock");
+    assert!(!next.text().contains("1 or 2:"), "{}", next.text());
+}
+
 #[test]
 fn the_window_commands_work_and_the_next_start_restores_them() {
     let dir = tempfile::tempdir().unwrap();

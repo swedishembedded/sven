@@ -216,6 +216,7 @@ pub const DOCUMENT_BUDGET_REFUSED: &str = "Refused by the document processing bu
     Eq,
     serde::Serialize,
     serde::Deserialize,
+    schemars::JsonSchema,
     clap::ValueEnum,
 )]
 #[serde(rename_all = "lowercase")]

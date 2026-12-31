@@ -119,7 +119,8 @@ use crate::usage_gate::UsageGate;
 pub struct TurnExecutor {
     /// Default model used when the request does not name a per-state override.
     default_model: Arc<dyn sven_model::ModelProvider>,
-    /// Optional resolver for per-state model overrides.
+    /// Resolves the model or the role a turn names; without one, a turn that
+    /// names either fails.
     model_resolver: Option<ModelResolver>,
     /// Shared tool registry; tool schemas and capabilities are resolved here.
     tools: Arc<ToolRegistry>,
@@ -287,7 +288,7 @@ impl EffectExecutor for TurnExecutor {
         if let Some(ms) = req.delay_ms {
             sven_rt::sleep(std::time::Duration::from_millis(ms)).await;
         }
-        let model = match self.resolve_role(&req) {
+        let model = match self.resolve_model(&req) {
             Ok(model) => model,
             Err(error) => {
                 obs.emit(UiEvent::Error(error.clone()));

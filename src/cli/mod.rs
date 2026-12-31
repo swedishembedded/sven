@@ -113,14 +113,16 @@ pub struct Cli {
 
     /// Whether tool calls wait for your approval.
     ///
-    /// `auto` (the default) runs every call the mode allows - shell and file
+    /// Default: `agent.approval` of the configuration. Without one, sven asks
+    /// at the first start in a terminal, and a run without a person uses
+    /// `auto`. `auto` runs every call the mode allows - shell and file
     /// writes included - without asking. `manual` shows you each call that is
     /// not read-only, with the tool and its command, path or arguments, and
     /// runs it only once you approve; a `task` sub-agent's and an SDLC task's
     /// calls come to the same prompt. Manual approval needs the interactive
     /// TUI: sven refuses to start it headless, or in a pipe.
-    #[arg(long, value_enum, default_value = "auto")]
-    pub approval: ApprovalMode,
+    #[arg(long, value_enum)]
+    pub approval: Option<ApprovalMode>,
 
     #[command(flatten)]
     pub disclosure: DisclosureFlags,
@@ -475,7 +477,7 @@ impl Cli {
     /// could answer the prompts, and approving on their behalf is exactly
     /// what manual approval rules out. Checked before anything runs.
     pub fn check_approval(&self) -> anyhow::Result<()> {
-        if self.approval != ApprovalMode::Manual {
+        if self.approval != Some(ApprovalMode::Manual) {
             return Ok(());
         }
         let not_interactive = if self.command.is_some() {
@@ -957,8 +959,9 @@ mod tests {
     }
 
     #[test]
-    fn auto_approval_runs_anywhere_and_is_the_default() {
-        assert_eq!(cli(&["fix it"]).approval, ApprovalMode::Auto);
+    fn auto_approval_runs_anywhere_and_an_unsaid_one_is_told_apart() {
+        assert_eq!(cli(&["fix it"]).approval, None);
+        assert!(cli(&["--headless", "fix it"]).check_approval().is_ok());
         for args in [
             &["--headless", "fix it"][..],
             &["--approval", "auto", "chats"],

@@ -23,6 +23,8 @@ pub(crate) mod decisions;
 pub(crate) mod document;
 #[cfg(feature = "network")]
 pub(crate) mod export;
+#[cfg(feature = "tui")]
+pub(crate) mod first_approval;
 pub(crate) mod harness;
 pub(crate) mod ledger;
 pub(crate) mod logging;

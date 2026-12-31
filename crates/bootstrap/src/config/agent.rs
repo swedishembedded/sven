@@ -84,6 +84,12 @@ pub struct AgentConfig {
     /// Default mode when none is specified on the CLI
     #[serde(default = "default_agent_mode")]
     pub default_mode: AgentMode,
+    /// Whether tool calls wait for the person at the interactive terminal
+    /// (`manual`) or run without a question (`auto`), when `--approval` does
+    /// not say it. Absent: sven asks at its first start in a terminal and
+    /// writes the answer here. A run without a person never asks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<sven_vocab::ApprovalMode>,
     /// Maximum number of autonomous tool-call rounds before stopping
     #[serde(default = "default_max_tool_rounds")]
     pub max_tool_rounds: u32,
@@ -350,6 +356,7 @@ impl Default for AgentConfig {
     fn default() -> Self {
         Self {
             default_mode: AgentMode::Agent,
+            approval: None,
             max_tool_rounds: 200,
             max_completion_tokens: None,
             max_turns: None,
@@ -407,6 +414,13 @@ mod tests {
     fn the_mode_is_written_in_lowercase() {
         let a: AgentConfig = serde_yaml::from_str("default_mode: plan\n").unwrap();
         assert_eq!(a.default_mode, AgentMode::Plan);
+    }
+
+    #[test]
+    fn the_answer_about_asking_is_read_and_absent_until_it_is_given() {
+        assert_eq!(AgentConfig::default().approval, None);
+        let a: AgentConfig = serde_yaml::from_str("approval: manual\n").unwrap();
+        assert_eq!(a.approval, Some(sven_vocab::ApprovalMode::Manual));
     }
 
     /// `chat` and `sdlc` are gone as modes: a configuration that still names

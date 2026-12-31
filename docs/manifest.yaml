@@ -17,6 +17,8 @@ navigation:
   - title: Guides
     pages:
       - docs/guides/interactive.md
+      - source: docs/guides/safe-use.md
+        description: "Copies, version control, the question before each step, and what to watch when sven works on your computer."
       - source: docs/guides/headless.md
         description: "Run sven without a terminal interface, from scripts and CI pipelines, with exit codes and output a pipeline can act on."
       - source: docs/guides/attach.md

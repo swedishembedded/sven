@@ -802,6 +802,7 @@ Controls the agent's autonomy and defaults.
 
 | Key | Default | Description |
 |-----|---------|-------------|
+| `approval` | absent | `manual`: in a terminal, sven asks before each call that is not read-only. `auto`: it works without a question. Absent: sven asks which at its first start in a terminal and writes the answer here |
 | `default_mode` | `"agent"` | The mode of an interactive or headless run that gets no `--mode`: `research`, `plan` or `agent` |
 | `max_tool_rounds` | `200` | Maximum autonomous tool-call rounds before stopping |
 | `max_completion_tokens` | none | Most completion (output) tokens, reasoning included, that all model completions of the run may produce together; see [Run budget](#run-budget) |
@@ -1057,9 +1058,10 @@ agent:
 
 ### Approvals and questions
 
-Whether a tool call waits for your approval is chosen per run, not in the
-configuration: `sven --approval auto` (the default) runs every call the mode
-allows without a prompt; `sven --approval manual` shows you each call that is
+Whether a tool call waits for your approval is `agent.approval`, and
+`--approval` decides it for one run. At its first start in a terminal, when
+neither says it, sven asks and writes your answer to your own configuration.
+`auto` runs every call the mode allows without a prompt. `manual` shows you each call that is
 not read-only - with the tool and its command, path or arguments - before it
 runs, sub-agents' calls included. Manual approval needs the interactive TUI;
 sven refuses to start it headless, in a pipe, or as a team member. The mode

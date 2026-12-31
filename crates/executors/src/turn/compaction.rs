@@ -5,6 +5,8 @@
 //! window: the model writes notes on the conversation (a fork of it), and
 //! the notes replace the history they cover.
 
+use std::sync::Arc;
+
 use sven_hsm::{
     CompactionStrategyUsed, Event, InternalEvent, ObservationSink, UiEvent, COMPACTION_FINISHED,
 };
@@ -559,7 +561,7 @@ impl TurnExecutor {
             ));
             return;
         }
-        let model = self.resolve_model(&None);
+        let model = Arc::clone(&self.default_model);
         let context_window = model.catalog_context_window();
         let configured_max_output = self
             .limits
