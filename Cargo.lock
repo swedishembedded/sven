@@ -307,7 +307,7 @@ dependencies = [
 
 [[package]]
 name = "atif"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4384,7 +4384,7 @@ dependencies = [
 
 [[package]]
 name = "sample-agent-seat"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -4397,7 +4397,7 @@ dependencies = [
 
 [[package]]
 name = "sample-agent-task"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4409,7 +4409,7 @@ dependencies = [
 
 [[package]]
 name = "sample-host-sessions"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4421,7 +4421,7 @@ dependencies = [
 
 [[package]]
 name = "sample-study-svf"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -4898,7 +4898,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "sven"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4966,7 +4966,7 @@ dependencies = [
 
 [[package]]
 name = "sven-ablation"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "async-trait",
  "clap",
@@ -4989,7 +4989,7 @@ dependencies = [
 
 [[package]]
 name = "sven-acp"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "agent-client-protocol",
  "anyhow",
@@ -5037,7 +5037,7 @@ dependencies = [
 
 [[package]]
 name = "sven-bootstrap"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "agent-client-protocol",
  "anyhow",
@@ -5101,7 +5101,7 @@ dependencies = [
 
 [[package]]
 name = "sven-capacity"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -5125,7 +5125,7 @@ dependencies = [
 
 [[package]]
 name = "sven-catalog"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5133,7 +5133,7 @@ dependencies = [
 
 [[package]]
 name = "sven-chain"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "chrono",
  "serde",
@@ -5146,7 +5146,7 @@ dependencies = [
 
 [[package]]
 name = "sven-chunks"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "hex",
@@ -5161,7 +5161,7 @@ dependencies = [
 
 [[package]]
 name = "sven-ci"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5192,7 +5192,7 @@ dependencies = [
 
 [[package]]
 name = "sven-commands"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "sven-catalog",
  "sven-content",
@@ -5209,7 +5209,7 @@ dependencies = [
 
 [[package]]
 name = "sven-config"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "schemars",
@@ -5224,7 +5224,7 @@ dependencies = [
 
 [[package]]
 name = "sven-content"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "sha2",
  "sven-catalog",
@@ -5234,7 +5234,7 @@ dependencies = [
 
 [[package]]
 name = "sven-control"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5247,7 +5247,7 @@ dependencies = [
 
 [[package]]
 name = "sven-cost"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "schemars",
  "serde",
@@ -5258,7 +5258,7 @@ dependencies = [
 
 [[package]]
 name = "sven-decision"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "async-trait",
  "hex",
@@ -5280,7 +5280,7 @@ dependencies = [
 
 [[package]]
 name = "sven-diagnostics"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5303,7 +5303,7 @@ dependencies = [
 
 [[package]]
 name = "sven-document"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5329,7 +5329,7 @@ dependencies = [
 
 [[package]]
 name = "sven-executors"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5371,7 +5371,7 @@ dependencies = [
 
 [[package]]
 name = "sven-frontend"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5420,7 +5420,7 @@ dependencies = [
 
 [[package]]
 name = "sven-harness-runtime"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5436,7 +5436,7 @@ dependencies = [
 
 [[package]]
 name = "sven-harness-spec"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "base64 0.22.1",
  "jsonschema",
@@ -5452,7 +5452,7 @@ dependencies = [
 
 [[package]]
 name = "sven-hsm"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5466,7 +5466,7 @@ dependencies = [
 
 [[package]]
 name = "sven-http"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "rcgen",
  "reqwest",
@@ -5481,7 +5481,7 @@ dependencies = [
 
 [[package]]
 name = "sven-image"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -5494,7 +5494,7 @@ dependencies = [
 
 [[package]]
 name = "sven-interaction"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5506,7 +5506,7 @@ dependencies = [
 
 [[package]]
 name = "sven-journal"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "hex",
  "serde",
@@ -5520,7 +5520,7 @@ dependencies = [
 
 [[package]]
 name = "sven-kernel"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "async-trait",
  "serde_json",
@@ -5534,7 +5534,7 @@ dependencies = [
 
 [[package]]
 name = "sven-loop-wasm"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5550,7 +5550,7 @@ dependencies = [
 
 [[package]]
 name = "sven-machines"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5562,7 +5562,7 @@ dependencies = [
 
 [[package]]
 name = "sven-mcp"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5597,7 +5597,7 @@ dependencies = [
 
 [[package]]
 name = "sven-mcp-client"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5632,7 +5632,7 @@ dependencies = [
 
 [[package]]
 name = "sven-memory"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "async-trait",
  "atif",
@@ -5648,7 +5648,7 @@ dependencies = [
 
 [[package]]
 name = "sven-memory-api"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "async-trait",
  "hex",
@@ -5661,7 +5661,7 @@ dependencies = [
 
 [[package]]
 name = "sven-memory-sqlite"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "async-trait",
  "rusqlite",
@@ -5676,7 +5676,7 @@ dependencies = [
 
 [[package]]
 name = "sven-model"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5693,7 +5693,7 @@ dependencies = [
 
 [[package]]
 name = "sven-model-catalog"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "schemars",
@@ -5706,7 +5706,7 @@ dependencies = [
 
 [[package]]
 name = "sven-model-drivers"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5742,7 +5742,7 @@ dependencies = [
 
 [[package]]
 name = "sven-model-mock"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5760,7 +5760,7 @@ dependencies = [
 
 [[package]]
 name = "sven-plan-model"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5770,7 +5770,7 @@ dependencies = [
 
 [[package]]
 name = "sven-process"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "libc",
  "tempfile",
@@ -5779,7 +5779,7 @@ dependencies = [
 
 [[package]]
 name = "sven-remote"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5836,7 +5836,7 @@ dependencies = [
 
 [[package]]
 name = "sven-roots"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "dirs 5.0.1",
  "libc",
@@ -5846,7 +5846,7 @@ dependencies = [
 
 [[package]]
 name = "sven-rt"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "futures 0.3.34",
  "gloo-timers",
@@ -5857,7 +5857,7 @@ dependencies = [
 
 [[package]]
 name = "sven-sdk"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5910,7 +5910,7 @@ dependencies = [
 
 [[package]]
 name = "sven-sdk-macros"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5919,7 +5919,7 @@ dependencies = [
 
 [[package]]
 name = "sven-session-model"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5932,7 +5932,7 @@ dependencies = [
 
 [[package]]
 name = "sven-session-store"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "atif",
@@ -5956,21 +5956,21 @@ dependencies = [
 
 [[package]]
 name = "sven-sources"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "sven-memory-api",
 ]
 
 [[package]]
 name = "sven-test-support"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "sven-tool-api"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "async-trait",
  "atif",
@@ -5985,7 +5985,7 @@ dependencies = [
 
 [[package]]
 name = "sven-tool-registry"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "async-trait",
  "regex",
@@ -6002,7 +6002,7 @@ dependencies = [
 
 [[package]]
 name = "sven-tools-agent"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6026,7 +6026,7 @@ dependencies = [
 
 [[package]]
 name = "sven-tools-android"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "async-trait",
  "hex",
@@ -6046,7 +6046,7 @@ dependencies = [
 
 [[package]]
 name = "sven-tools-ctx"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6071,7 +6071,7 @@ dependencies = [
 
 [[package]]
 name = "sven-tools-document"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6089,7 +6089,7 @@ dependencies = [
 
 [[package]]
 name = "sven-tools-exec"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6111,7 +6111,7 @@ dependencies = [
 
 [[package]]
 name = "sven-tools-fs"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6143,7 +6143,7 @@ dependencies = [
 
 [[package]]
 name = "sven-tools-gdb"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6167,7 +6167,7 @@ dependencies = [
 
 [[package]]
 name = "sven-tools-media"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6187,7 +6187,7 @@ dependencies = [
 
 [[package]]
 name = "sven-tools-web"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6215,7 +6215,7 @@ dependencies = [
 
 [[package]]
 name = "sven-trajectory"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "atif",
@@ -6229,7 +6229,7 @@ dependencies = [
 
 [[package]]
 name = "sven-tui"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "atif",
@@ -6274,7 +6274,7 @@ dependencies = [
 
 [[package]]
 name = "sven-tui-nvim"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6287,7 +6287,7 @@ dependencies = [
 
 [[package]]
 name = "sven-turn"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6315,7 +6315,7 @@ dependencies = [
 
 [[package]]
 name = "sven-vocab"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -6329,7 +6329,7 @@ dependencies = [
 
 [[package]]
 name = "sven-voice"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "cpal",
@@ -6344,7 +6344,7 @@ dependencies = [
 
 [[package]]
 name = "sven-wasm"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "async-trait",
  "js-sys",
@@ -6368,7 +6368,7 @@ dependencies = [
 
 [[package]]
 name = "sven-workspace"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -7933,7 +7933,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "serde",

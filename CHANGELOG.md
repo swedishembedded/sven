@@ -9,6 +9,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ## [Unreleased]
 
+## [12.1.0] - 2026-12-31
+
 ### Security
 
 - zbus 5.19.2 and zvariant 5.15.2: a message on D-Bus could cut sven off from it, use up its memory or end it (RUSTSEC-2026-0740,
