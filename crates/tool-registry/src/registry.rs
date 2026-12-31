@@ -352,9 +352,13 @@ impl ToolRegistry {
                             &call.id,
                             match reason {
                                 Some(reason) => {
-                                    format!("tool '{}' was denied: {reason}", call.name)
+                                    format!("tool '{}' was not run: {reason}", call.name)
                                 }
-                                None => format!("tool '{}' was denied by the client", call.name),
+                                None => format!(
+                                    "tool '{}' was not run: the person refused it. Do not make \
+                                     this call again unless they ask for it",
+                                    call.name
+                                ),
                             },
                         );
                     }

@@ -52,6 +52,48 @@ pub(crate) fn checked(schema: &Value, args: &Value) -> Option<Vec<ArgumentViolat
     Some(violations)
 }
 
+/// `args` with each text that stands where `schema` declares a truth value or a number read as one ("true", "60"): a model
+/// that writes every argument as text means the value, and a server that cares says so itself.
+pub(crate) fn read_as_declared(schema: &Value, args: &Value) -> Value {
+    match (args, schema.get("type").and_then(Value::as_str)) {
+        (Value::String(text), Some("boolean")) => match text.to_ascii_lowercase().as_str() {
+            "true" => Value::Bool(true),
+            "false" => Value::Bool(false),
+            _ => args.clone(),
+        },
+        (Value::String(text), Some("integer")) => text
+            .parse::<i64>()
+            .map_or_else(|_| args.clone(), Value::from),
+        (Value::String(text), Some("number")) => match text.parse::<f64>() {
+            Ok(number) if number.is_finite() => Value::from(number),
+            _ => args.clone(),
+        },
+        (Value::Object(fields), _) => Value::Object(
+            fields
+                .iter()
+                .map(|(key, value)| {
+                    let read = schema
+                        .get("properties")
+                        .and_then(|declared| declared.get(key))
+                        .map_or_else(
+                            || value.clone(),
+                            |declared| read_as_declared(declared, value),
+                        );
+                    (key.clone(), read)
+                })
+                .collect(),
+        ),
+        (Value::Array(items), _) => Value::Array(match schema.get("items") {
+            Some(declared) => items
+                .iter()
+                .map(|item| read_as_declared(declared, item))
+                .collect(),
+            None => items.clone(),
+        }),
+        _ => args.clone(),
+    }
+}
+
 /// `args` as the model proposed them.
 fn proposed(args: &Value) -> Cow<'_, Value> {
     if args.get(TURN_ORIGIN_ARG).is_none() {
@@ -95,6 +137,23 @@ mod tests {
     #[test]
     fn arguments_that_satisfy_the_schema_have_no_violations() {
         assert!(argument_violations(&schema(), &json!({"command": "ls"})).is_empty());
+    }
+
+    #[test]
+    fn a_text_that_reads_as_the_declared_value_fits_and_any_other_does_not() {
+        let schema = json!({"type": "object", "properties": {
+            "compact": {"type": "boolean"}, "limit": {"type": "integer"},
+            "depths": {"type": "array", "items": {"type": "number"}}, "name": {"type": "string"}
+        }});
+        let fits = json!({"compact": "True", "limit": "60", "depths": ["1.5"], "name": "true"});
+        let read = read_as_declared(&schema, &fits);
+        assert_eq!(
+            read,
+            json!({"compact": true, "limit": 60, "depths": [1.5], "name": "true"})
+        );
+        let wrong = json!({"compact": "perhaps", "limit": "6.5"});
+        assert_eq!(read_as_declared(&schema, &wrong), wrong);
+        assert_eq!(argument_violations(&schema, &wrong).len(), 2);
     }
 
     #[test]

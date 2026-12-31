@@ -106,6 +106,20 @@ impl TurnAuthority {
     }
 }
 
+/// Why a call did not run although nobody refused it: what the agent may do next is another thing for each.
+const NOT_ASKED: &str =
+    "the question whether it may run could not be sent, and nobody refused it. \
+                         Make the call again";
+const WITHDRAWN: &str = "the question whether it may run was withdrawn before anybody answered it";
+
+fn unanswered(waited: Duration) -> String {
+    format!(
+        "nobody answered the question whether it may run within {} s, and nobody refused it. Say \
+         what waits for the person, and make the call again when they are back",
+        waited.as_secs()
+    )
+}
+
 /// Asks the server about one session's calls.
 pub struct RemoteApprovals {
     pub(crate) session_id: Uuid,
@@ -155,7 +169,9 @@ impl PermissionRequester for RemoteApprovals {
         );
         if self.ask.send(request).await.is_err() {
             self.pending.forget(&call.id);
-            return Permission::Denied { reason: None };
+            return Permission::Denied {
+                reason: Some(NOT_ASKED.to_string()),
+            };
         }
         let answered = tokio::time::timeout(self.timeout, answer).await;
         let outcome = match &answered {
@@ -179,9 +195,17 @@ impl PermissionRequester for RemoteApprovals {
                 }
                 answer
             }
-            _ => {
+            Ok(Err(_)) => {
                 self.pending.forget(&call.id);
-                Permission::Denied { reason: None }
+                Permission::Denied {
+                    reason: Some(WITHDRAWN.to_string()),
+                }
+            }
+            Err(_) => {
+                self.pending.forget(&call.id);
+                Permission::Denied {
+                    reason: Some(unanswered(self.timeout)),
+                }
             }
         }
     }
@@ -307,11 +331,18 @@ mod tests {
         let pending = approvals.pending.clone();
         let decision = tokio::spawn(async move {
             approvals
-                .request_permission(&call("c2"), ToolCapability::ExecuteShell)
+                .decide(&call("c2"), ToolCapability::ExecuteShell)
                 .await
         });
         asked.recv().await.expect("asked");
-        assert!(!decision.await.unwrap(), "silence is not consent");
+        // Silence is not consent, and it is no refusal either: the agent is told which of the two it was.
+        let Permission::Denied { reason: Some(why) } = decision.await.unwrap() else {
+            panic!("an unanswered call must not run");
+        };
+        assert!(
+            why.contains("nobody answered") && why.contains("nobody refused"),
+            "{why}"
+        );
         assert!(
             !pending.decide("c2", Permission::Allowed),
             "a late answer finds nothing waiting"

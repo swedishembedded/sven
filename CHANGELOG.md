@@ -76,6 +76,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- An agent is told why a call that needed approval did not run: the person refused it (it is not sent again unless they ask), nobody
+  answered in time (it says what waits, and may send it again), or the question was withdrawn. It read "denied by the
+  client" for each of them and guessed.
+- A call to a tool that is not in the model's list yet runs when its arguments fit but were written as text ("true", "60"). It cost a
+  round to be told so.
 - A run that was killed between the start of a tool call and the write of the model's reply keeps that call in the conversation, as
   one that may have taken effect. The person was told of it, and the model was not.
 - A tool call whose arguments are one whole JSON object followed by closing marks (`}`, `]`, `"`, `</tool_call>`), or an

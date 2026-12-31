@@ -24,7 +24,7 @@
 use serde_json::Value;
 use sven_tool_registry::{ToolRegistry, ToolSchema};
 
-use crate::argument_check::checked;
+use crate::argument_check::{checked, read_as_declared};
 
 /// The most characters of a tool's description a refusal carries.
 const DESCRIPTION_CHARS: usize = 2_000;
@@ -50,7 +50,10 @@ pub(crate) fn refusal(
     };
     let why = match unreadable {
         Some(reason) => reason,
-        None => match checked(&definition.parameters, args) {
+        None => match checked(
+            &definition.parameters,
+            &read_as_declared(&definition.parameters, args),
+        ) {
             None => "its arguments cannot be checked before you have seen it.".to_string(),
             Some(violations) if !violations.is_empty() => {
                 let named: Vec<String> = violations
