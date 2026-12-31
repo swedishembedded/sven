@@ -91,11 +91,11 @@ struct Expect {
     ids: Option<Vec<(String, u64, String)>>,
     /// (call id, started ms, duration ms) of each tool call.
     #[serde(default)]
-    timing: Option<Vec<(String, Option<u64>, Option<u64>)>>,
+    timing: Option<Vec<TimingExpect>>,
     /// (role, text, versions) of each message that lists versions, each
     /// version as (entry, cause, chosen).
     #[serde(default)]
-    versions: Option<Vec<(String, String, Vec<(u64, Option<String>, bool)>)>>,
+    versions: Option<Vec<VersionsExpect>>,
     /// (role, author, files, mentions, mode) of each message that has any of
     /// them.
     #[serde(default)]
@@ -117,6 +117,10 @@ struct Expect {
     threads: Option<Vec<ThreadFacts>>,
 }
 
+/// (call id, started ms, duration ms) of a tool call.
+type TimingExpect = (String, Option<u64>, Option<u64>);
+/// (role, text, versions) of a message, each version as (entry, cause, chosen).
+type VersionsExpect = (String, String, Vec<(u64, Option<String>, bool)>);
 /// (thread, what, title, state, tool calls, last line) of a nested thread.
 type ThreadFacts = (String, String, String, String, u32, Option<String>);
 /// (call id, action, title, intent, media types) of a tool call.
