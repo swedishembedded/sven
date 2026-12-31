@@ -304,11 +304,17 @@ fn a_killed_sweep_leaves_its_trace_and_the_finished_items_conversations() {
         .stderr(Stdio::null())
         .spawn()
         .expect("sven starts");
-    // Item b is in flight once its second request has arrived; item a's
-    // conversation is appended when item a finished, which is before that.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    // Item b is in flight once its second request has arrived. Item a's
+    // conversation and its record in the trace are written by tasks of their
+    // own when it finished, so each is waited for. Only a run that never gets
+    // there waits the whole time.
+    let written = |path: &std::path::Path, what: &str| {
+        std::fs::read_to_string(path).is_ok_and(|text| text.contains(what))
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
     while (stalled.seen.lock().unwrap().requests < 4
-        || std::fs::read_to_string(&conversations).map_or(true, |t| t.is_empty()))
+        || !written(&conversations, "notes#0")
+        || !written(&trace, "item_completed"))
         && std::time::Instant::now() < deadline
     {
         std::thread::sleep(std::time::Duration::from_millis(20));
