@@ -160,22 +160,36 @@ async fn assert_gone(pid: u32) {
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_silent_command_that_times_out_loses_its_children_and_keeps_its_earlier_output() {
+    const LIMIT_SECS: u64 = 600;
     let dir = tempfile::tempdir().unwrap();
     let pid_file = dir.path().join("child.pid");
     let command = format!(
         "echo before; sleep 300 & echo $! > {}; wait",
         pid_file.display()
     );
-    let out = tool()
-        .execute(&call(
-            json!({ "shell_command": command, "timeout_secs": 1 }),
-        ))
-        .await;
+    let running = tokio::spawn(async move {
+        tool()
+            .execute(&call(
+                json!({ "shell_command": command, "timeout_secs": LIMIT_SECS }),
+            ))
+            .await
+    });
+    // The limit passes on the test's own clock once the command runs, however long the host took to start it.
+    let child = wait_for_pid(&pid_file).await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(LIMIT_SECS + 1)).await;
+    tokio::time::resume();
+    let out = running.await.unwrap();
     assert!(out.is_error, "{}", out.content);
     assert!(out.content.starts_with("before\n"), "{}", out.content);
     assert!(out.content.contains("Exit: timed out"), "{}", out.content);
-    assert!(out.content.contains("timeout after 1s"), "{}", out.content);
-    assert_gone(wait_for_pid(&pid_file).await).await;
+    assert!(
+        out.content
+            .contains(&format!("timeout after {LIMIT_SECS}s")),
+        "{}",
+        out.content
+    );
+    assert_gone(child).await;
 }
 
 /// The executor aborts the task running a tool call when its turn is

@@ -153,11 +153,24 @@ async fn the_model_is_shown_the_same_and_the_journal_holds_everything() {
 async fn a_command_that_timed_out_keeps_what_it_wrote() {
     let dir = tempfile::tempdir().unwrap();
     let journal = open(dir.path());
-    let out = run(
-        &shell(Some(journal.command_outputs())),
-        json!({ "shell_command": format!("{LONG}; sleep 300"), "timeout_secs": 5 }),
-    )
-    .await;
+    let written = dir.path().join("written");
+    let command = format!("{LONG}; touch {}; sleep 300", written.display());
+    let tool = shell(Some(journal.command_outputs()));
+    let running = tokio::spawn(async move {
+        run(
+            &tool,
+            json!({ "shell_command": command, "timeout_secs": 600 }),
+        )
+        .await
+    });
+    while !written.exists() {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    // The limit passes on the test's own clock, once everything is written.
+    tokio::time::pause();
+    tokio::time::advance(std::time::Duration::from_secs(601)).await;
+    tokio::time::resume();
+    let out = running.await.unwrap();
     assert!(
         out.is_error && out.content.contains("timed out"),
         "{}",

@@ -266,40 +266,6 @@ mod behaviour {
         );
     }
 
-    #[cfg(target_os = "linux")]
-    #[tokio::test]
-    async fn a_timed_out_command_leaves_none_of_its_processes_behind() {
-        let dir = tempfile::tempdir().unwrap();
-        let pid_file = dir.path().join("child.pid");
-        // The shell stays alive after starting `sleep`, so the sleep is a
-        // grandchild that only a group kill reaches.
-        let command = format!("sleep 300 & echo $! > {}; wait", pid_file.display());
-        let out = ShellTool::default()
-            .execute(&call(
-                "1",
-                json!({ "shell_command": command, "timeout_secs": 1 }),
-            ))
-            .await;
-        assert!(
-            out.is_error && out.content.contains("timeout"),
-            "{}",
-            out.content
-        );
-
-        let pid: u32 = std::fs::read_to_string(&pid_file)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
-        for _ in 0..150 {
-            if super::process_is_gone(pid) {
-                return;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        }
-        panic!("process {pid} outlived the timed-out command");
-    }
-
     // ── Schema ────────────────────────────────────────────────────────────────
 
     #[test]
