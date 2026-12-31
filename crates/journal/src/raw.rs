@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::body::Body;
-use crate::entry::Writer;
+use crate::entry::{Entry, Writer};
 
 /// One entry, its body as written.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -39,6 +39,23 @@ impl RawEntry {
     #[must_use]
     pub fn typed_body(&self) -> Body {
         serde_json::from_value(self.body.clone()).unwrap_or(Body::Unknown)
+    }
+
+    /// The entry as this release reads it: its body typed by
+    /// [`typed_body`](Self::typed_body), so a body that does not read as its
+    /// kind (a server's tombstone of deleted content) is an entry of a kind
+    /// this release does not know, which every view skips (JNL-8).
+    #[must_use]
+    pub fn typed(&self) -> Entry {
+        Entry {
+            conversation: self.conversation.clone(),
+            thread: self.thread.clone(),
+            seq: self.seq,
+            writer: self.writer.clone(),
+            at_ms: self.at_ms,
+            answer_id: self.answer_id.clone(),
+            body: self.typed_body(),
+        }
     }
 
     /// Whether `other` records the same fact: the same thread, writer and
@@ -70,4 +87,33 @@ pub struct Rebased {
     pub renumbered: Vec<(u64, u64)>,
     /// The entries left out (the one the server will never take).
     pub dropped: Vec<u64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn raw(body: Value) -> RawEntry {
+        serde_json::from_value(serde_json::json!({
+            "conversation": "c1", "thread": "main", "seq": 3,
+            "writer": { "kind": "host", "id": "h1" }, "at_ms": 7, "body": body,
+        }))
+        .expect("an entry")
+    }
+
+    #[test]
+    fn a_body_that_does_not_read_as_its_kind_is_an_unknown_entry() {
+        let tombstone = raw(serde_json::json!({ "kind": "message", "withdrawn": true }));
+        let entry = tombstone.typed();
+        assert_eq!(entry.body, Body::Unknown);
+        assert_eq!(
+            (entry.seq, entry.at_ms),
+            (3, 7),
+            "the entry keeps its place"
+        );
+        let message = raw(
+            serde_json::json!({ "kind": "message", "role": "user", "content": { "form": "inline", "text": "hi" } }),
+        );
+        assert!(matches!(message.typed().body, Body::Message { .. }));
+    }
 }

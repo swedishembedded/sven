@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-use sven_journal::{Content, Entry, MAIN_THREAD};
+use sven_journal::{Content, MAIN_THREAD};
 use wasm_bindgen::prelude::*;
 
 use crate::{parse, text};
@@ -27,7 +27,7 @@ pub fn journal_to_atif(
     thread: Option<String>,
     payloads: Option<String>,
 ) -> Result<String, JsError> {
-    let entries: Vec<Entry> = parse("journal entries", entries)?;
+    let entries = crate::journal_entries(entries)?;
     let payloads: HashMap<String, String> = match payloads {
         Some(p) => parse("payloads by digest", &p)?,
         None => HashMap::new(),

@@ -14,7 +14,6 @@
 use sven_interaction::actions::{Capabilities, Selection};
 use sven_interaction::snapshot::Connection;
 use sven_interaction::{Frame, Model, Source};
-use sven_journal::Entry;
 use wasm_bindgen::prelude::*;
 
 use crate::{parse, text};
@@ -46,14 +45,16 @@ impl Conversation {
     }
 
     /// Applies journal entries (a JSON list), each once by its sequence
-    /// number.
+    /// number. A body that does not read as its kind (a server's tombstone of
+    /// deleted content) is an entry of a kind this release does not know,
+    /// which the model skips (JNL-8): it never refuses the whole list.
     ///
     /// # Errors
     ///
     /// `entries` is not a list of journal entries.
     #[wasm_bindgen(js_name = applyEntries)]
     pub fn apply_entries(&mut self, entries: &str) -> Result<(), JsError> {
-        let entries: Vec<Entry> = parse("a list of journal entries", entries)?;
+        let entries = crate::journal_entries(entries)?;
         self.0.apply_entries(&entries);
         Ok(())
     }

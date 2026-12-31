@@ -25,7 +25,7 @@ use sven_harness_spec::edit::{self, EditError, EditOp, EditRefusal};
 use sven_harness_spec::plan_template;
 use sven_harness_spec::plan_view::{plan_view, PlanView};
 use sven_harness_spec::HarnessBundle;
-use sven_journal::Entry;
+use sven_journal::{Entry, RawEntry};
 use wasm_bindgen::prelude::*;
 
 mod atif;
@@ -35,6 +35,15 @@ mod conversation;
 pub use atif::journal_to_atif;
 pub use catalog::{catalog_menu, parse_skill, rank_commands, resolve_catalog};
 pub use conversation::Conversation;
+
+/// Journal entries from a JSON list, each body as this release reads it: a
+/// body that does not read as its kind (a server's tombstone of deleted
+/// content) is an entry of a kind it does not know, skipped by every view
+/// (JNL-8), so one such entry never refuses the whole list.
+pub(crate) fn journal_entries(entries: &str) -> Result<Vec<Entry>, JsError> {
+    let raw: Vec<RawEntry> = parse("a list of journal entries", entries)?;
+    Ok(raw.iter().map(RawEntry::typed).collect())
+}
 
 pub(crate) fn parse<T: serde::de::DeserializeOwned>(what: &str, text: &str) -> Result<T, JsError> {
     serde_json::from_str(text).map_err(|e| JsError::new(&format!("not {what}: {e}")))
@@ -190,7 +199,7 @@ pub fn read_part(document: &str, path: Option<String>) -> String {
 #[wasm_bindgen(js_name = projectRun)]
 pub fn project_run(view: &str, entries: &str, run: Option<String>) -> Result<String, JsError> {
     let view: PlanView = parse("a plan view", view)?;
-    let entries: Vec<Entry> = parse("a list of journal entries", entries)?;
+    let entries = journal_entries(entries)?;
     Ok(text(&sven_plan_model::project_run(
         &view,
         &entries,
