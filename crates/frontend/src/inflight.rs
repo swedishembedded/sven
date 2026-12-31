@@ -64,9 +64,9 @@ impl InFlightTap {
 }
 
 /// Opens the session kept in `session_file` again: whatever its last run had
-/// in flight is taken, each call `steps` kept without a result is answered as
-/// interrupted, and the warning for the person is returned.
-pub fn reopen_interrupted(session_file: &Path, steps: &mut [atif::TraceStep]) -> Option<String> {
+/// in flight is taken, each call without a result is answered as interrupted
+/// (also one that `steps` had not kept yet), and the warning for the person is returned.
+pub fn reopen_interrupted(session_file: &Path, steps: &mut Vec<atif::TraceStep>) -> Option<String> {
     let interrupted = InFlightRecord::beside(session_file).take_interrupted()?;
     close_interrupted_steps(steps, &interrupted);
     interrupted_warning(&interrupted)
@@ -92,7 +92,7 @@ mod tests {
         // A finished turn leaves nothing.
         tap.observe(&AgentEvent::TextDelta("hi".into()));
         tap.observe(&AgentEvent::TurnComplete);
-        assert_eq!(reopen_interrupted(&file, &mut []), None);
+        assert_eq!(reopen_interrupted(&file, &mut Vec::new()), None);
 
         tap.observe(&call("c1", "shell"));
         // The process stops here.
@@ -104,5 +104,29 @@ mod tests {
         let results = &steps[0].observation.as_ref().unwrap().results;
         assert_eq!(results[0].source_call_id.as_deref(), Some("c1"));
         assert_eq!(reopen_interrupted(&file, &mut steps), None, "taken once");
+    }
+
+    #[test]
+    fn a_call_whose_reply_was_not_kept_yet_is_answered_in_a_step_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("s.json");
+        let mut tap = InFlightTap::beside(&file);
+        tap.observe(&AgentEvent::ToolCallStarted(ToolCall {
+            id: "c1".into(),
+            name: "shell".into(),
+            args: serde_json::json!({}),
+        }));
+        // The process stops before the trajectory has the reply.
+        let mut steps = vec![atif::TraceStep::new(1, atif::StepOrigin::User, "deploy it")];
+        reopen_interrupted(&file, &mut steps).expect("interrupted");
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[1].step_id, 2);
+        let call = &steps[1].tool_calls.as_ref().unwrap()[0];
+        assert_eq!(
+            (call.tool_call_id.as_str(), call.function_name.as_str()),
+            ("c1", "shell")
+        );
+        let results = &steps[1].observation.as_ref().unwrap().results;
+        assert_eq!(results[0].source_call_id.as_deref(), Some("c1"));
     }
 }

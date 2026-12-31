@@ -63,7 +63,19 @@ impl McpManager {
     /// when the time ran out first. It wakes when a server's state moves, so
     /// the last server answering releases it at that moment.
     pub async fn wait_until_answered(&self, timeout: Duration) -> bool {
-        self.wait_until(timeout, || self.every_server_answered())
+        self.wait_until_answered_looking_every(timeout, RECHECK)
+            .await
+    }
+
+    /// [`Self::wait_until_answered`] with another backstop than [`RECHECK`],
+    /// for a test that shows the answer itself releases the wait.
+    #[doc(hidden)]
+    pub async fn wait_until_answered_looking_every(
+        &self,
+        timeout: Duration,
+        recheck: Duration,
+    ) -> bool {
+        self.wait_until(timeout, recheck, || self.every_server_answered())
             .await
     }
 
@@ -83,7 +95,7 @@ impl McpManager {
     /// Waits until the connected server `server` lists at least one tool, at
     /// most `timeout`; false when the time ran out first.
     pub async fn wait_until_serving(&self, server: &str, timeout: Duration) -> bool {
-        self.wait_until(timeout, || async {
+        self.wait_until(timeout, RECHECK, || async {
             self.server_statuses().await.iter().any(|s| {
                 s.name == server
                     && matches!(s.status, crate::ServerStatus::Connected)
@@ -96,7 +108,7 @@ impl McpManager {
     /// Looks at `ready` whenever a server's state moves, until it holds or
     /// `timeout` passes. The first look comes after the wait is subscribed,
     /// so a change in between is never missed.
-    async fn wait_until<F, Fut>(&self, timeout: Duration, mut ready: F) -> bool
+    async fn wait_until<F, Fut>(&self, timeout: Duration, recheck: Duration, mut ready: F) -> bool
     where
         F: FnMut() -> Fut,
         Fut: Future<Output = bool>,
@@ -112,7 +124,7 @@ impl McpManager {
             if now >= deadline {
                 return false;
             }
-            let _ = tokio::time::timeout((deadline - now).min(RECHECK), changes.changed()).await;
+            let _ = tokio::time::timeout((deadline - now).min(recheck), changes.changed()).await;
         }
     }
 }

@@ -22,7 +22,7 @@ use crate::output::write_stderr;
 /// What the last run of the trajectory at `load` had in flight when it
 /// stopped: its cut-off calls in `steps` are answered as interrupted, never
 /// run again, and the person is told on standard error.
-pub(super) fn reopen(load: Option<&Path>, steps: &mut [TraceStep]) {
+pub(super) fn reopen(load: Option<&Path>, steps: &mut Vec<TraceStep>) {
     if let Some(warning) = load.and_then(|path| reopen_interrupted(path, steps)) {
         write_stderr(&format!("[sven:warn] {warning}"));
     }

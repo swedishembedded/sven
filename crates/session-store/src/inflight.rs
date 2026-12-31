@@ -220,14 +220,22 @@ pub fn close_interrupted_calls(history: &mut Vec<Message>, interrupted: &InFligh
 
 /// [`close_interrupted_calls`] for a trajectory: each call a step of
 /// `steps` made, that the record names and that has no result in the
-/// step's observation, gets the interrupted result there. Answers the ids it
+/// step's observation, gets the interrupted result there. A call that no step
+/// names, because the session stopped between the start of the call and the
+/// write of the reply that made it, gets a step of its own: the conversation
+/// never leaves out a call that may have taken effect. Answers the ids it
 /// closed.
 pub fn close_interrupted_steps(
-    steps: &mut [atif::TraceStep],
+    steps: &mut Vec<atif::TraceStep>,
     interrupted: &InFlight,
 ) -> Vec<String> {
     let mut closed = Vec::new();
-    for step in steps {
+    let kept: std::collections::HashSet<String> = steps
+        .iter()
+        .flat_map(|step| step.tool_calls.iter().flatten())
+        .map(|call| call.tool_call_id.clone())
+        .collect();
+    for step in steps.iter_mut() {
         let Some(calls) = &step.tool_calls else {
             continue;
         };
@@ -255,6 +263,35 @@ pub fn close_interrupted_steps(
             ));
             closed.push(call.call_id.clone());
         }
+    }
+    let unkept: Vec<&InFlightCall> = interrupted
+        .calls
+        .iter()
+        .filter(|call| !kept.contains(&call.call_id))
+        .collect();
+    if !unkept.is_empty() {
+        let next = steps.last().map_or(1, |step| step.step_id + 1);
+        let mut step = atif::TraceStep::new(next, atif::StepOrigin::Agent, "");
+        step.tool_calls = Some(
+            unkept
+                .iter()
+                .map(|call| {
+                    atif::ToolInvocation::new(
+                        call.call_id.clone(),
+                        call.tool.as_deref().unwrap_or("tool"),
+                    )
+                })
+                .collect(),
+        );
+        let observation = step.observation.get_or_insert_with(Default::default);
+        for call in unkept {
+            observation.results.push(atif::ObservationEntry::for_call(
+                call.call_id.clone(),
+                interrupted_result(call.retry_safe),
+            ));
+            closed.push(call.call_id.clone());
+        }
+        steps.push(step);
     }
     closed
 }

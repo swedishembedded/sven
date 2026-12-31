@@ -22,6 +22,11 @@ use tokio::sync::mpsc;
 
 use super::rpc::{rpc_body, rpc_reply};
 
+/// Longer than any test runs.
+const NEVER: Duration = Duration::from_secs(24 * 3600);
+/// How long an outcome may take on a slow, loaded machine.
+const PATIENCE: Duration = Duration::from_secs(120);
+
 /// An MCP server with no tools whose `initialize` takes `delay`.
 fn serve(delay: Duration) -> (Server, String) {
     let server = Server::start(move |http| {
@@ -70,15 +75,12 @@ async fn a_server_that_answers_releases_the_wait_when_it_does() {
     let (manager, _dir) = manager(&url, 10);
     manager.connect_all().await;
 
-    let started = Instant::now();
-    assert!(manager.wait_until_answered(Duration::from_secs(10)).await);
-    // Released by the answer, not by the one-second look the wait keeps as a
-    // backstop for a state that moves without saying so.
-    assert!(
-        started.elapsed() < Duration::from_millis(900),
-        "{:?}",
-        started.elapsed()
-    );
+    // The backstop looks far later than the test waits for: only the answer
+    // can release it.
+    let released = manager.wait_until_answered_looking_every(NEVER, NEVER);
+    assert!(tokio::time::timeout(PATIENCE, released)
+        .await
+        .expect("the answer releases the wait"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

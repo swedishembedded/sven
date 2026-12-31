@@ -35,6 +35,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Fixed
 
+- A run that was killed between the start of a tool call and the write of the model's reply keeps that call in the conversation, as
+  one that may have taken effect. The person was told of it, and the model was not.
 - A tool call whose arguments are one whole JSON object followed by closing marks (`}`, `]`, `"`, `</tool_call>`), or an
   object written as a JSON string, runs. It was refused as no JSON, and a model that made the slip often made it again.
   What can be read in two ways is refused as before, and the record of the reply keeps the text as it arrived: what
