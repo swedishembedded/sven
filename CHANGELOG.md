@@ -17,10 +17,6 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   shell (`ToolsConfig::runs_programs`) gets no command runner for a plan's command steps and checks or for a goal's
   check, and a hosted host no longer announces `loops`, `conversation-loops` or `loop-retry` and refuses a loop
   command with what to do. `HostOffers` gains `without_loops`.
-- **remote**, **sdk**, **bootstrap**: a hosted session's loops run no programs. A session whose tools leave out the
-  shell (`ToolsConfig::runs_programs`) gets no command runner for a plan's command steps and checks or for a goal's
-  check, and a hosted host no longer announces `loops`, `conversation-loops` or `loop-retry` and refuses a loop
-  command with what to do. `HostOffers` gains `without_loops`.
 
 ### Added
 
@@ -75,8 +71,6 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 - **tui**: switching conversation no longer reads the session store on the drawing task. The conversation shows at
   once with a "Loading conversation..." chat while a worker reads it; keys keep working, a message sent meanwhile is
   queued and goes when the conversation arrives, and with fast switches only the last one's answer is shown.
-- **remote**: what a person types in a terminal of a host is echoed without a wait of the host's own: output after a pause goes
-  out at once, and an upload with terminal output or the answer to a read of the folder no longer waits up to 150 ms for company.
 
 ### Fixed
 
