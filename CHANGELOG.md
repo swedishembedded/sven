@@ -11,6 +11,8 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
 
 ### Security
 
+- zbus 5.19.2 and zvariant 5.15.2: a message on D-Bus could cut sven off from it, use up its memory or end it (RUSTSEC-2026-0740,
+  RUSTSEC-2026-0741). sven uses D-Bus to read keys from the keyring of a Linux desktop.
 - **remote**, **sdk**, **bootstrap**: a hosted session's loops run no programs. A session whose tools leave out the
   shell (`ToolsConfig::runs_programs`) gets no command runner for a plan's command steps and checks or for a goal's
   check, and a hosted host no longer announces `loops`, `conversation-loops` or `loop-retry` and refuses a loop
