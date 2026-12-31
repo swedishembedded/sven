@@ -15,58 +15,11 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   shell (`ToolsConfig::runs_programs`) gets no command runner for a plan's command steps and checks or for a goal's
   check, and a hosted host no longer announces `loops`, `conversation-loops` or `loop-retry` and refuses a loop
   command with what to do. `HostOffers` gains `without_loops`.
-
-### Changed
-
-- **At its first start in a terminal, sven asks if it shall ask before each command and change**, and keeps the answer as
-  `agent.approval` in your configuration. An installation from before is asked one time after the update. Nobody is asked with
-  `--approval` or the setting, in a run without a person, or in an environment that a host was provisioned for; such a run works as
-  before (`auto`). A script that starts the interactive terminal gives `--approval`. New guide: *Use sven safely*.
-- A turn whose named model cannot be set up fails with an error that names the model. It ran on the session's default
-  model, with a line in the log only, so a subagent's work could go to a provider that nobody chose for it.
-- A search of the tool `tools` that finds no tool says that it finds tools and not information, and names the tools of
-  connected servers that the model has already. Models asked it what a connected knowledge service holds, read "no tool
-  matches" and gave up. Its description says the same.
-- **remote**: what a person types in a terminal of a host is echoed without a wait of the host's own: output after a pause goes
-  out at once, and an upload with terminal output or the answer to a read of the folder no longer waits up to 150 ms for company.
-- **tui**: switching conversation no longer reads the session store on the drawing task. The conversation shows at
-  once with a "Loading conversation..." chat while a worker reads it; keys keep working, a message sent meanwhile is
-  queued and goes when the conversation arrives, and with fast switches only the last one's answer is shown.
-
-### Fixed
-
-- A run that was killed between the start of a tool call and the write of the model's reply keeps that call in the conversation, as
-  one that may have taken effect. The person was told of it, and the model was not.
-- A tool call whose arguments are one whole JSON object followed by closing marks (`}`, `]`, `"`, `</tool_call>`), or an
-  object written as a JSON string, runs. It was refused as no JSON, and a model that made the slip often made it again.
-  What can be read in two ways is refused as before, and the record of the reply keeps the text as it arrived: what
-  reads it (the providers, a replay, the trajectory, the list of changed files) reads it as the run did.
-- **remote**: a pause of a loop takes effect while its turn waits for the person (an approval or a question): that turn
-  ends as the person's stop ends it, its question withdrawn, and the run rests Paused; a resume asks again. It waited
-  for the turn to end, which only the person could do. A pause of a paused run says so.
-- **sdk**: a step whose turn a stop or a pause ended opens no empty thread in the conversation's journal.
-- **remote**, **harness-runtime**: the loop tool's `control start` in a person's turn says to end the turn and not to do
-  the first step yet, since the loop's first prompt comes by itself as a turn of its own; a `report` or `fill` outside a
-  loop prompt says the same. An agent did the first step at once and its report was refused.
-
-- **frontend**, **journal**: an edit, regenerate or retry in the terminal no longer forks the journal's thread. It
-  writes `version_started` on the conversation's thread and goes on there, so every other view of the conversation
-  (a server's reader, another terminal, an editor) shows the new version and what follows. `shown_entries` applies
-  `version_started` and `entries_withdrawn` for readers that rebuild a conversation; the chat, the ATIF trajectory and
-  the entries a fork keeps use it.
-
-### Security
-
 - **remote**, **sdk**, **bootstrap**: a hosted session's loops run no programs. A session whose tools leave out the
   shell (`ToolsConfig::runs_programs`) gets no command runner for a plan's command steps and checks or for a goal's
   check, and a hosted host no longer announces `loops`, `conversation-loops` or `loop-retry` and refuses a loop
   command with what to do. `HostOffers` gains `without_loops`.
 
-
-### Changed
-
-- **remote**: what a person types in a terminal of a host is echoed without a wait of the host's own: output after a pause goes
-  out at once, and an upload with terminal output or the answer to a read of the folder no longer waits up to 150 ms for company.
 ### Added
 
 - **journal**, **control**, **interaction**: the journal records what a server decides about a conversation, all additive
@@ -103,6 +56,47 @@ What is versioned: the `sven` command line (subcommands, flags, exit codes and h
   to one opened from the library. `/new --on` alone lists the places. Signed out, it says to run `sven auth login`.
   `RemoteClient::person_places` and `start_person_conversation` are the calls behind it; a server that does not
   serve them answers 404 and the command says to update it.
+
+### Changed
+
+- **At its first start in a terminal, sven asks if it shall ask before each command and change**, and keeps the answer as
+  `agent.approval` in your configuration. An installation from before is asked one time after the update. Nobody is asked with
+  `--approval` or the setting, in a run without a person, or in an environment that a host was provisioned for; such a run works as
+  before (`auto`). A script that starts the interactive terminal gives `--approval`. New guide: *Use sven safely*.
+- A turn whose named model cannot be set up fails with an error that names the model. It ran on the session's default
+  model, with a line in the log only, so a subagent's work could go to a provider that nobody chose for it.
+- A search of the tool `tools` that finds no tool says that it finds tools and not information, and names the tools of
+  connected servers that the model has already. Models asked it what a connected knowledge service holds, read "no tool
+  matches" and gave up. Its description says the same.
+- **remote**: what a person types in a terminal of a host is echoed without a wait of the host's own: output after a pause goes
+  out at once, and an upload with terminal output or the answer to a read of the folder no longer waits up to 150 ms for company.
+- **tui**: switching conversation no longer reads the session store on the drawing task. The conversation shows at
+  once with a "Loading conversation..." chat while a worker reads it; keys keep working, a message sent meanwhile is
+  queued and goes when the conversation arrives, and with fast switches only the last one's answer is shown.
+- **remote**: what a person types in a terminal of a host is echoed without a wait of the host's own: output after a pause goes
+  out at once, and an upload with terminal output or the answer to a read of the folder no longer waits up to 150 ms for company.
+
+### Fixed
+
+- A run that was killed between the start of a tool call and the write of the model's reply keeps that call in the conversation, as
+  one that may have taken effect. The person was told of it, and the model was not.
+- A tool call whose arguments are one whole JSON object followed by closing marks (`}`, `]`, `"`, `</tool_call>`), or an
+  object written as a JSON string, runs. It was refused as no JSON, and a model that made the slip often made it again.
+  What can be read in two ways is refused as before, and the record of the reply keeps the text as it arrived: what
+  reads it (the providers, a replay, the trajectory, the list of changed files) reads it as the run did.
+- **remote**: a pause of a loop takes effect while its turn waits for the person (an approval or a question): that turn
+  ends as the person's stop ends it, its question withdrawn, and the run rests Paused; a resume asks again. It waited
+  for the turn to end, which only the person could do. A pause of a paused run says so.
+- **sdk**: a step whose turn a stop or a pause ended opens no empty thread in the conversation's journal.
+- **remote**, **harness-runtime**: the loop tool's `control start` in a person's turn says to end the turn and not to do
+  the first step yet, since the loop's first prompt comes by itself as a turn of its own; a `report` or `fill` outside a
+  loop prompt says the same. An agent did the first step at once and its report was refused.
+
+- **frontend**, **journal**: an edit, regenerate or retry in the terminal no longer forks the journal's thread. It
+  writes `version_started` on the conversation's thread and goes on there, so every other view of the conversation
+  (a server's reader, another terminal, an editor) shows the new version and what follows. `shown_entries` applies
+  `version_started` and `entries_withdrawn` for readers that rebuild a conversation; the chat, the ATIF trajectory and
+  the entries a fork keeps use it.
 
 ## [12.0.0] - 2026-12-29
 
